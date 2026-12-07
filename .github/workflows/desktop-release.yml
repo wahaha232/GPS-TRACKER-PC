@@ -10,7 +10,13 @@ permissions:
   contents: write
 
 jobs:
+  # 資安檢查：推送時只報告（不擋編譯），發版時必須通過
+  security:
+    uses: ./.github/workflows/security.yml
+
   release:
+    needs: security
+    if: ${{ !cancelled() }}
     runs-on: windows-latest
     env:
       # App 專案會把這個資料夾複製到輸出與單一 EXE 裡；只指向網站子資料夾，
@@ -18,6 +24,13 @@ jobs:
       WebSourceRoot: ${{ github.workspace }}\android-app-dev\gpstracker-web\
 
     steps:
+      - name: 資安關卡（發版必須通過資安檢查）
+        if: ${{ needs.security.result != 'success' }}
+        shell: bash
+        run: |
+          echo "::error::資安檢查未通過（結果：${{ needs.security.result }}），停止發版。請看 Security Scan 的摘要與 security-reports。"
+          exit 1
+
       - name: Checkout PC repo
         uses: actions/checkout@v4
 
