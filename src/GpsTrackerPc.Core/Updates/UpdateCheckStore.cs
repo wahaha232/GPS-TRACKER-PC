@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Updates;
@@ -40,13 +38,6 @@ public sealed class UpdateCheckStore
     public const int MinCheckIntervalMinutes = 15;
     public const int MaxCheckIntervalMinutes = 7 * 24 * 60;
 
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public UpdateCheckStore(string filePath)
@@ -58,31 +49,22 @@ public sealed class UpdateCheckStore
 
     public UpdateCheckState Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return new UpdateCheckState(AutoCheckEnabled: true, LastCheckMs: null);
-            }
-
-            var stored = JsonSerializer.Deserialize<StoredUpdateCheckState>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return new UpdateCheckState(
-                stored?.AutoCheckEnabled ?? true,
-                stored?.LastCheckMs,
-                stored?.BackgroundDownloadEnabled ?? true,
-                stored?.InstallMode ?? UpdateInstallMode.Manual,
-                stored?.AutoUploadPendingRecords ?? true,
-                stored?.Channel ?? UpdateChannel.Stable,
-                stored?.DownloadOnlyOnUnmetered ?? true,
-                Math.Clamp(stored?.AutoUploadDailyLimit ?? 20, 1, 200),
-                ClampCheckInterval(stored?.CheckIntervalMinutes ?? DefaultCheckIntervalMinutes));
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        var stored = JsonFile.Read<StoredUpdateCheckState>(_filePath, JsonFile.SettingsOptions);
+        if (stored is null)
         {
             return new UpdateCheckState(AutoCheckEnabled: true, LastCheckMs: null);
         }
+
+        return new UpdateCheckState(
+            stored.AutoCheckEnabled ?? true,
+            stored.LastCheckMs,
+            stored.BackgroundDownloadEnabled ?? true,
+            stored.InstallMode ?? UpdateInstallMode.Manual,
+            stored.AutoUploadPendingRecords ?? true,
+            stored.Channel ?? UpdateChannel.Stable,
+            stored.DownloadOnlyOnUnmetered ?? true,
+            Math.Clamp(stored.AutoUploadDailyLimit ?? 20, 1, 200),
+            ClampCheckInterval(stored.CheckIntervalMinutes ?? DefaultCheckIntervalMinutes));
     }
 
     public bool ShouldAutoCheck(DateTimeOffset now)
@@ -131,8 +113,7 @@ public sealed class UpdateCheckStore
 
     public void Save(UpdateCheckState state)
     {
-        var json = JsonSerializer.Serialize(
-            new StoredUpdateCheckState
+        JsonFile.Write(_filePath, new StoredUpdateCheckState
             {
                 AutoCheckEnabled = state.AutoCheckEnabled,
                 LastCheckMs = state.LastCheckMs,
@@ -143,9 +124,7 @@ public sealed class UpdateCheckStore
                 DownloadOnlyOnUnmetered = state.DownloadOnlyOnUnmetered,
                 AutoUploadDailyLimit = state.AutoUploadDailyLimit,
                 CheckIntervalMinutes = ClampCheckInterval(state.CheckIntervalMinutes),
-            },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+            }, JsonFile.SettingsOptions);
     }
 
     private sealed class StoredUpdateCheckState

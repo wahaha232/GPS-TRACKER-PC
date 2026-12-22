@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
@@ -38,25 +37,11 @@ public sealed class FavoritesStore
 
     public IReadOnlyList<FavoritePlace> Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return Array.Empty<FavoritePlace>();
-            }
-
-            var document = JsonSerializer.Deserialize<FavoritesDocument>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return (document?.Places ?? new List<FavoritePlace>())
-                .Where(place => place is not null && IsValid(place))
-                .OrderByDescending(place => place.CreatedAt)
-                .ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            return Array.Empty<FavoritePlace>();
-        }
+        var document = JsonFile.Read<FavoritesDocument>(_filePath, SerializerOptions);
+        return (document?.Places ?? new List<FavoritePlace>())
+            .Where(place => place is not null && IsValid(place))
+            .OrderByDescending(place => place.CreatedAt)
+            .ToList();
     }
 
     /// <summary>同一個座標視為同一個收藏，只更新名稱（和 Android 版規則相同）。</summary>
@@ -114,8 +99,7 @@ public sealed class FavoritesStore
     private void Save(IReadOnlyList<FavoritePlace> favorites)
     {
         var document = new FavoritesDocument { Places = favorites.ToList() };
-        var json = JsonSerializer.Serialize(document, SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, document, SerializerOptions);
     }
 
     private static bool IsValid(FavoritePlace place) =>

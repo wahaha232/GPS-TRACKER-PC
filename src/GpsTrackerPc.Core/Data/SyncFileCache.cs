@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
@@ -16,36 +15,23 @@ internal sealed class SyncFileCache
 
     public static SyncFileCache Load(string path)
     {
-        try
+        // 快取壞掉只會讓下一次多下載幾個檔案，不影響資料正確性。
+        var loaded = JsonFile.Read<SyncFileCache>(path);
+        var cache = new SyncFileCache();
+        if (loaded?.Files != null)
         {
-            if (!File.Exists(path))
+            foreach (var pair in loaded.Files)
             {
-                return new SyncFileCache();
+                cache.Files[pair.Key] = pair.Value;
             }
-
-            var loaded = JsonSerializer.Deserialize<SyncFileCache>(File.ReadAllText(path));
-            var cache = new SyncFileCache();
-            if (loaded?.Files != null)
-            {
-                foreach (var pair in loaded.Files)
-                {
-                    cache.Files[pair.Key] = pair.Value;
-                }
-            }
-
-            return cache;
         }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            // 快取壞掉只會讓下一次多下載幾個檔案，不影響資料正確性。
-            return new SyncFileCache();
-        }
+
+        return cache;
     }
 
     public void Save(string path)
     {
-        var json = JsonSerializer.Serialize(this, SerializerOptions);
-        AtomicFile.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(path, this, SerializerOptions);
     }
 
     public SyncCacheEntry? Get(string fileName) =>

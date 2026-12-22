@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Settings;
@@ -12,13 +10,6 @@ public sealed record StorageSettings(string? DataDirectory);
 /// </summary>
 public sealed class StorageSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public StorageSettingsStore(string filePath)
@@ -30,31 +21,13 @@ public sealed class StorageSettingsStore
 
     public StorageSettings Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return new StorageSettings(DataDirectory: null);
-            }
-
-            var stored = JsonSerializer.Deserialize<StoredStorageSettings>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            var path = stored?.DataDirectory;
-            return new StorageSettings(string.IsNullOrWhiteSpace(path) ? null : path.Trim());
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return new StorageSettings(DataDirectory: null);
-        }
+        var path = JsonFile.Read<StoredStorageSettings>(_filePath, JsonFile.SettingsOptions)?.DataDirectory;
+        return new StorageSettings(string.IsNullOrWhiteSpace(path) ? null : path.Trim());
     }
 
     public void Save(StorageSettings settings)
     {
-        var json = JsonSerializer.Serialize(
-            new StoredStorageSettings { DataDirectory = settings.DataDirectory },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, new StoredStorageSettings { DataDirectory = settings.DataDirectory }, JsonFile.SettingsOptions);
     }
 
     public void SetDataDirectory(string? path) =>

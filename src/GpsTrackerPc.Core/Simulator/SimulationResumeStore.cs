@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
@@ -50,31 +49,16 @@ public sealed class SimulationResumeStore
 
     public SimulationResumeSnapshot? Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return null;
-            }
-
-            var snapshot = JsonSerializer.Deserialize<SimulationResumeSnapshot>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return snapshot?.Samples != null && !string.IsNullOrWhiteSpace(snapshot.RouteJson)
-                ? snapshot
-                : null;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            return null;
-        }
+        var snapshot = JsonFile.Read<SimulationResumeSnapshot>(_filePath, SerializerOptions);
+        return snapshot?.Samples != null && !string.IsNullOrWhiteSpace(snapshot.RouteJson)
+            ? snapshot
+            : null;
     }
 
     public void Save(SimulationResumeSnapshot snapshot)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
-        var json = JsonSerializer.Serialize(snapshot, SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, snapshot, SerializerOptions);
     }
 
     public void Clear()

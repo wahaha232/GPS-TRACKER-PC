@@ -19,7 +19,13 @@ internal static class AtomicFile
 
         try
         {
-            File.WriteAllBytes(tempPath, bytes);
+            using (var stream = new FileStream(tempPath, FileMode.CreateNew, FileAccess.Write, FileShare.None))
+            {
+                stream.Write(bytes);
+                // 先確實寫到磁碟再改名；否則斷電時可能留下 0 位元組的目標檔。
+                stream.Flush(flushToDisk: true);
+            }
+
             File.Move(tempPath, fullPath, overwrite: true);
         }
         finally

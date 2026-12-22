@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Appearance;
@@ -14,13 +12,6 @@ public enum AppThemePreference
 /// <summary>記住使用者的主題選擇（淺色／深色／系統）。</summary>
 public sealed class ThemeSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public ThemeSettingsStore(string filePath)
@@ -32,30 +23,13 @@ public sealed class ThemeSettingsStore
 
     public AppThemePreference Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return AppThemePreference.System;
-            }
-
-            var stored = JsonSerializer.Deserialize<StoredThemeSettings>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return Parse(stored?.Theme);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return AppThemePreference.System;
-        }
+        var stored = JsonFile.Read<StoredThemeSettings>(_filePath, JsonFile.SettingsOptions);
+        return Parse(stored?.Theme);
     }
 
     public void Save(AppThemePreference preference)
     {
-        var json = JsonSerializer.Serialize(
-            new StoredThemeSettings { Theme = ToValue(preference) },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, new StoredThemeSettings { Theme = ToValue(preference) }, JsonFile.SettingsOptions);
     }
 
     public static AppThemePreference Parse(string? value) => value?.Trim().ToLowerInvariant() switch

@@ -156,6 +156,20 @@ public class SocialTests : IDisposable
     }
 
     [Fact]
+    public void SettingsStoreKeepsCorruptFileWithKeysInsteadOfOverwriting()
+    {
+        var path = Path.Combine(_root, "social.json");
+        const string corrupt = "{ \"targets\": [ { \"keyBase64\": \"群組金鑰\"";
+        File.WriteAllText(path, corrupt);
+
+        var loaded = new SocialSettingsStore(path).Load();
+
+        Assert.Empty(loaded.Targets);
+        var kept = Assert.Single(Directory.GetFiles(_root, "social.json.corrupt-*"));
+        Assert.Equal(corrupt, File.ReadAllText(kept));
+    }
+
+    [Fact]
     public void SettingsStoreDropsInvalidAndDuplicateTargets()
     {
         var path = Path.Combine(_root, "social.json");

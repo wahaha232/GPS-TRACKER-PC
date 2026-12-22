@@ -1,5 +1,4 @@
 using System.Globalization;
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 using GpsTrackerPc.Simulation.Routes;
@@ -45,20 +44,7 @@ public sealed class SpeedPresetStore
     /// <summary>讀取自訂速度；檔案不存在、損毀或某一項不合法時，該項用預設值。</summary>
     public IReadOnlyList<SpeedPreset> Load()
     {
-        Dictionary<string, double>? stored = null;
-        try
-        {
-            if (File.Exists(_filePath))
-            {
-                stored = JsonSerializer.Deserialize<Dictionary<string, double>>(
-                    File.ReadAllText(_filePath),
-                    SerializerOptions);
-            }
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            stored = null;
-        }
+        var stored = JsonFile.Read<Dictionary<string, double>>(_filePath, SerializerOptions);
 
         return Defaults
             .Select(preset =>
@@ -92,8 +78,7 @@ public sealed class SpeedPresetStore
             values[preset.Key] = preset.SpeedKph;
         }
 
-        var json = JsonSerializer.Serialize(values, SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, values, SerializerOptions);
     }
 
     /// <summary>恢復預設：刪掉設定檔。</summary>

@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
@@ -105,22 +104,8 @@ public sealed class UploadQuotaStore
 
     public int GetTodayCount(DateTimeOffset now)
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return 0;
-            }
-
-            var state = JsonSerializer.Deserialize<QuotaDocument>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return state != null && state.Date == Today(now) ? Math.Max(0, state.Count) : 0;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return 0;
-        }
+        var state = JsonFile.Read<QuotaDocument>(_filePath, SerializerOptions);
+        return state != null && state.Date == Today(now) ? Math.Max(0, state.Count) : 0;
     }
 
     public int Remaining(int dailyLimit, DateTimeOffset now) =>
@@ -137,10 +122,7 @@ public sealed class UploadQuotaStore
         var next = GetTodayCount(now) + count;
         try
         {
-            var json = JsonSerializer.Serialize(
-                new QuotaDocument { Date = today, Count = next },
-                SerializerOptions);
-            AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+            JsonFile.Write(_filePath, new QuotaDocument { Date = today, Count = next }, SerializerOptions);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {

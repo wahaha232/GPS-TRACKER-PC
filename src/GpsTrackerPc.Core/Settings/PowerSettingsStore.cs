@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Settings;
@@ -27,13 +25,6 @@ public sealed record PowerSettings(
 /// <summary>筆電電量不足時自動暫停模擬的設定；存在 %LOCALAPPDATA%\GpsTrackerPc\power.json。</summary>
 public sealed class PowerSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public PowerSettingsStore(string filePath)
@@ -45,41 +36,29 @@ public sealed class PowerSettingsStore
 
     public PowerSettings Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return PowerSettings.Default;
-            }
-
-            var stored = JsonSerializer.Deserialize<StoredPowerSettings>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return new PowerSettings(
-                stored?.PauseOnLowBattery ?? PowerSettings.Default.PauseOnLowBattery,
-                ClampThreshold(stored?.ThresholdPercent ?? PowerSettings.DefaultThresholdPercent),
-                string.Equals(stored?.ResumeMode, "automatic", StringComparison.OrdinalIgnoreCase)
-                    ? BatteryResumeMode.Automatic
-                    : BatteryResumeMode.Manual);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        var stored = JsonFile.Read<StoredPowerSettings>(_filePath, JsonFile.SettingsOptions);
+        if (stored is null)
         {
             return PowerSettings.Default;
         }
+
+        return new PowerSettings(
+            stored.PauseOnLowBattery ?? PowerSettings.Default.PauseOnLowBattery,
+            ClampThreshold(stored.ThresholdPercent ?? PowerSettings.DefaultThresholdPercent),
+            string.Equals(stored.ResumeMode, "automatic", StringComparison.OrdinalIgnoreCase)
+                ? BatteryResumeMode.Automatic
+                : BatteryResumeMode.Manual);
     }
 
     public void Save(PowerSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
-        var json = JsonSerializer.Serialize(
-            new StoredPowerSettings
+        JsonFile.Write(_filePath, new StoredPowerSettings
             {
                 PauseOnLowBattery = settings.PauseOnLowBattery,
                 ThresholdPercent = ClampThreshold(settings.ThresholdPercent),
                 ResumeMode = settings.ResumeMode == BatteryResumeMode.Automatic ? "automatic" : "manual",
-            },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+            }, JsonFile.SettingsOptions);
     }
 
     public static int ClampThreshold(int percent) =>

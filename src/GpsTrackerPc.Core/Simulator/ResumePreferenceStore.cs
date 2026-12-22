@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
@@ -32,32 +31,15 @@ public sealed class ResumePreferenceStore
 
     public RestartPromptChoice Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return RestartPromptChoice.AlwaysAsk;
-            }
-
-            var document = JsonSerializer.Deserialize<PreferenceDocument>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return document?.Choice is { } choice && Enum.IsDefined(choice)
-                ? choice
-                : RestartPromptChoice.AlwaysAsk;
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-        {
-            return RestartPromptChoice.AlwaysAsk;
-        }
+        var document = JsonFile.Read<PreferenceDocument>(_filePath, SerializerOptions);
+        return document?.Choice is { } choice && Enum.IsDefined(choice)
+            ? choice
+            : RestartPromptChoice.AlwaysAsk;
     }
 
     public void Save(RestartPromptChoice choice)
     {
-        var json = JsonSerializer.Serialize(
-            new PreferenceDocument { Choice = choice },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, new PreferenceDocument { Choice = choice }, SerializerOptions);
     }
 
     public void Reset() => Save(RestartPromptChoice.AlwaysAsk);

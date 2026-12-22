@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Simulator;
@@ -75,13 +73,6 @@ public sealed record SimulatorMapSettings(
 /// <summary>記住模擬視窗的底圖、跟隨模式與進度顯示方式；存在 %LOCALAPPDATA%\GpsTrackerPc\map-settings.json。</summary>
 public sealed class MapSettingsStore
 {
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public MapSettingsStore(string filePath)
@@ -93,44 +84,32 @@ public sealed class MapSettingsStore
 
     public SimulatorMapSettings Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return new SimulatorMapSettings(BasemapCatalog.Default.Kind, Follow: true);
-            }
-
-            var settings = JsonSerializer.Deserialize<StoredMapSettings>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return new SimulatorMapSettings(
-                BasemapCatalog.Get(settings?.Basemap).Kind,
-                settings?.Follow ?? true,
-                string.Equals(settings?.ProgressDisplay, "remaining", StringComparison.OrdinalIgnoreCase)
-                    ? PlaybackProgressDisplay.Remaining
-                    : PlaybackProgressDisplay.Completed);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
+        var settings = JsonFile.Read<StoredMapSettings>(_filePath, JsonFile.SettingsOptions);
+        if (settings is null)
         {
             return new SimulatorMapSettings(BasemapCatalog.Default.Kind, Follow: true);
         }
+
+        return new SimulatorMapSettings(
+            BasemapCatalog.Get(settings.Basemap).Kind,
+            settings.Follow ?? true,
+            string.Equals(settings.ProgressDisplay, "remaining", StringComparison.OrdinalIgnoreCase)
+                ? PlaybackProgressDisplay.Remaining
+                : PlaybackProgressDisplay.Completed);
     }
 
     public void Save(SimulatorMapSettings settings)
     {
         ArgumentNullException.ThrowIfNull(settings);
         var option = BasemapCatalog.Options.First(candidate => candidate.Kind == settings.Basemap);
-        var json = JsonSerializer.Serialize(
-            new StoredMapSettings
+        JsonFile.Write(_filePath, new StoredMapSettings
             {
                 Basemap = option.Value,
                 Follow = settings.Follow,
                 ProgressDisplay = settings.ProgressDisplay == PlaybackProgressDisplay.Remaining
                     ? "remaining"
                     : "completed",
-            },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+            }, JsonFile.SettingsOptions);
     }
 
     private sealed class StoredMapSettings

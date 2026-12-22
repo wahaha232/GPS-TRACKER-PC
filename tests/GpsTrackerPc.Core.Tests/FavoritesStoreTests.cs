@@ -78,6 +78,19 @@ public class FavoritesStoreTests : IDisposable
     }
 
     [Fact]
+    public void CorruptFileIsKeptAsideInsteadOfBeingOverwritten()
+    {
+        const string corrupt = "{ \"places\": [ 原本的收藏但檔案壞了";
+        File.WriteAllText(_file, corrupt);
+
+        _store.Add("新收藏", new Coordinates(25, 121));
+
+        var kept = Assert.Single(Directory.GetFiles(_root, "favorites.json.corrupt-*"));
+        Assert.Equal(corrupt, File.ReadAllText(kept));
+        Assert.Equal("新收藏", Assert.Single(_store.Load()).Name);
+    }
+
+    [Fact]
     public void MissingFileIsEmpty()
     {
         Assert.Empty(_store.Load());

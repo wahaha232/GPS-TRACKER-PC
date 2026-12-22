@@ -1,5 +1,3 @@
-using System.Text;
-using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Simulator;
@@ -12,13 +10,6 @@ public sealed class DeviceNameStore
     public const string DefaultName = "PC";
     private const int MaxLength = 80;
 
-    private static readonly JsonSerializerOptions SerializerOptions = new()
-    {
-        PropertyNamingPolicy = JsonNamingPolicy.CamelCase,
-        PropertyNameCaseInsensitive = true,
-        WriteIndented = true,
-    };
-
     private readonly string _filePath;
 
     public DeviceNameStore(string filePath)
@@ -30,31 +21,14 @@ public sealed class DeviceNameStore
 
     public string Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return DefaultName;
-            }
-
-            var settings = JsonSerializer.Deserialize<DeviceNameSettings>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return Normalize(settings?.DeviceName);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            return DefaultName;
-        }
+        var settings = JsonFile.Read<DeviceNameSettings>(_filePath, JsonFile.SettingsOptions);
+        return settings is null ? DefaultName : Normalize(settings.DeviceName);
     }
 
     public void Save(string name)
     {
         var normalized = Validate(name);
-        var json = JsonSerializer.Serialize(
-            new DeviceNameSettings { DeviceName = normalized },
-            SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, new DeviceNameSettings { DeviceName = normalized }, JsonFile.SettingsOptions);
     }
 
     public static string Validate(string? name)

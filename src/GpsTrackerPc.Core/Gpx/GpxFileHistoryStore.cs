@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
@@ -37,26 +36,12 @@ public sealed class GpxFileHistoryStore
     /// <summary>最近的排在前面；只回傳仍然有效的項目。</summary>
     public IReadOnlyList<GpxFileHistoryEntry> Load()
     {
-        try
-        {
-            if (!File.Exists(_filePath))
-            {
-                return Array.Empty<GpxFileHistoryEntry>();
-            }
-
-            var document = JsonSerializer.Deserialize<HistoryDocument>(
-                File.ReadAllText(_filePath),
-                SerializerOptions);
-            return (document?.Files ?? new List<GpxFileHistoryEntry>())
-                .Where(entry => entry is not null && IsValid(entry))
-                .OrderByDescending(entry => entry.UsedAt)
-                .Take(MaxEntries)
-                .ToList();
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException or ArgumentException)
-        {
-            return Array.Empty<GpxFileHistoryEntry>();
-        }
+        var document = JsonFile.Read<HistoryDocument>(_filePath, SerializerOptions);
+        return (document?.Files ?? new List<GpxFileHistoryEntry>())
+            .Where(entry => entry is not null && IsValid(entry))
+            .OrderByDescending(entry => entry.UsedAt)
+            .Take(MaxEntries)
+            .ToList();
     }
 
     /// <summary>記錄一個檔案；同一個路徑只留最新一筆並移到最前面。</summary>
@@ -107,8 +92,7 @@ public sealed class GpxFileHistoryStore
     private void Save(IReadOnlyList<GpxFileHistoryEntry> entries)
     {
         var document = new HistoryDocument { Files = entries.ToList() };
-        var json = JsonSerializer.Serialize(document, SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, document, SerializerOptions);
     }
 
     private static string MakeDisplayName(string fullPath)

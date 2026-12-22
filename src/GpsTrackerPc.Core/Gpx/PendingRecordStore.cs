@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
 
@@ -164,22 +163,12 @@ public sealed class PendingRecordStore
         }
     }
 
-    private static PendingRecordDocument? ReadDocument(string path)
-    {
-        if (!File.Exists(path))
-        {
-            return null;
-        }
-
-        return JsonSerializer.Deserialize<PendingRecordDocument>(
-            File.ReadAllText(path),
-            GpxJson.Options);
-    }
+    private static PendingRecordDocument? ReadDocument(string path) =>
+        JsonFile.Read<PendingRecordDocument>(path, GpxJson.Options);
 
     private static void Write(string path, PendingRecordDocument document)
     {
-        var json = JsonSerializer.Serialize(document, GpxJson.Options);
-        AtomicFile.WriteAllBytes(path, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(path, document, GpxJson.Options);
     }
 
     private string GetPath(string trackId)

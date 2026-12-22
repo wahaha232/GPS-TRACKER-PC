@@ -1,4 +1,3 @@
-using System.Text;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using GpsTrackerPc.Core.Util;
@@ -60,17 +59,10 @@ public sealed class SocialSettingsStore
             }
             else
             {
-                try
-                {
-                    settings = JsonSerializer.Deserialize<SocialSettings>(
-                        File.ReadAllText(_filePath),
-                        SerializerOptions) ?? new SocialSettings();
-                }
-                catch (Exception ex) when (ex is IOException or UnauthorizedAccessException or JsonException)
-                {
-                    settings = new SocialSettings();
-                    needsSave = true;
-                }
+                var stored = JsonFile.Read<SocialSettings>(_filePath, SerializerOptions);
+                // 壞檔已被改名保留，可以存新的；檔案還在代表只是暫時讀不到，不能用空設定蓋掉（裡面有群組金鑰）。
+                needsSave = stored is null && !File.Exists(_filePath);
+                settings = stored ?? new SocialSettings();
             }
 
             needsSave |= Normalize(settings);
@@ -166,8 +158,7 @@ public sealed class SocialSettingsStore
 
     private void SaveCore(SocialSettings settings)
     {
-        var json = JsonSerializer.Serialize(settings, SerializerOptions);
-        AtomicFile.WriteAllBytes(_filePath, Encoding.UTF8.GetBytes(json));
+        JsonFile.Write(_filePath, settings, SerializerOptions);
     }
 
     /// <summary>修正缺漏／不合法欄位；回傳是否有變更。</summary>
