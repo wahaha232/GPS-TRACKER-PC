@@ -44,12 +44,13 @@ public class UpdateInstallerTests : IDisposable
         Assert.True(File.Exists(_currentExe + ".old"));
         Assert.Equal("old-version", File.ReadAllText(_currentExe + ".old"));
 
-        UpdateInstaller.CleanupOldVersion(_currentExe);
+        // 啟動檢查還沒確認可用前 .old 要留著，自動回復才有檔案可換。
+        Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => { }));
         Assert.True(File.Exists(_currentExe + ".old"));
 
-        File.SetLastWriteTimeUtc(_currentExe + ".old", DateTime.UtcNow.AddDays(-8));
-        UpdateInstaller.CleanupOldVersion(_currentExe);
+        UpdateInstaller.CleanupOldVersion(_currentExe); // 首頁載入成功
         Assert.False(File.Exists(_currentExe + ".old"));
+        Assert.False(File.Exists(_currentExe + ".pending"));
     }
 
     [Fact]
@@ -84,21 +85,6 @@ public class UpdateInstallerTests : IDisposable
         }
 
         Assert.Equal("new-version", File.ReadAllText(_currentExe));
-    }
-
-    [Fact]
-    public void OldFileKeepsSevenDaysFromInstallEvenWhenCurrentExeIsOld()
-    {
-        // 目前的 EXE 是 30 天前安裝的；換下來的 .old 要從這次安裝起算 7 天，不能沿用舊時間。
-        File.SetLastWriteTimeUtc(_currentExe, DateTime.UtcNow.AddDays(-30));
-
-        var result = UpdateInstaller.Apply(_downloaded, _currentExe, () => { });
-        Assert.True(result.Success, result.ErrorMessage);
-
-        UpdateInstaller.CleanupOldVersion(_currentExe);
-
-        Assert.True(File.Exists(_currentExe + ".old"));
-        Assert.True(DateTime.UtcNow - File.GetLastWriteTimeUtc(_currentExe + ".old") < TimeSpan.FromMinutes(5));
     }
 
     [Fact]

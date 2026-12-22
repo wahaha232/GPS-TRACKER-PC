@@ -4,7 +4,7 @@ public sealed record UpdateApplyResult(bool Success, string? ErrorMessage);
 
 /// <summary>
 /// 以「目前 EXE 改名成 .old → 放入新檔 → 重新啟動」替換。
-/// 任何一步失敗都會把 .old 搬回原位；下次啟動再清掉 .old。
+/// 任何一步失敗都會把 .old 搬回原位；新版本首頁載入成功後才刪掉 .old。
 /// </summary>
 public static class UpdateInstaller
 {
@@ -80,17 +80,6 @@ public static class UpdateInstaller
             return new UpdateApplyResult(false, "無法備份目前版本：" + ex.Message);
         }
 
-        // File.Move 會保留原檔的修改時間（上一次安裝的時間）；不重設的話，
-        // 兩次更新相隔超過 7 天時，CleanupOldVersion 會在下次啟動就刪掉 .old，無法回復。
-        try
-        {
-            File.SetLastWriteTimeUtc(backupPath, DateTime.UtcNow);
-        }
-        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-        {
-            // 時間設不了不影響安裝；最壞情況是 .old 提早被清掉。
-        }
-
         try
         {
             File.Copy(downloadedFilePath, currentExePath, overwrite: false);
@@ -124,21 +113,14 @@ public static class UpdateInstaller
     }
 
     /// <summary>
-    /// 首頁載入成功後呼叫：確認新版本可用（清掉待確認標記），
-    /// 上一個版本保留 7 天供手動回復，超過時間才刪掉。
+    /// 首頁載入成功後呼叫：確認新版本可用（清掉待確認標記），並刪掉上一個版本（.old）。
     /// </summary>
     public static void CleanupOldVersion(string currentExePath)
     {
         try
         {
             DeleteIfExists(PendingMarkerPath(currentExePath));
-
-            var backupPath = currentExePath + ".old";
-            if (File.Exists(backupPath) &&
-                DateTime.UtcNow - File.GetLastWriteTimeUtc(backupPath) > TimeSpan.FromDays(7))
-            {
-                File.Delete(backupPath);
-            }
+            DeleteIfExists(currentExePath + ".old");
 
             // 回復版本時被換下來的檔案；下次啟動已不在使用中，可以刪。
             var failedPath = currentExePath + ".failed";

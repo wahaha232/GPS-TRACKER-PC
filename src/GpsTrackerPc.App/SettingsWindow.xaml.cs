@@ -25,7 +25,6 @@ public partial class SettingsWindow : Window
     private readonly ResumePreferenceStore _resumePreference;
     private readonly Func<Task> _checkUpdates;
     private readonly Action _openPendingRecords;
-    private readonly Action _rollbackVersion;
     private bool _updatingUi;
 
     public SettingsWindow(
@@ -33,8 +32,7 @@ public partial class SettingsWindow : Window
         DeviceNameStore deviceNameStore,
         UpdateCheckStore updateCheckStore,
         Func<Task> checkUpdates,
-        Action openPendingRecords,
-        Action rollbackVersion)
+        Action openPendingRecords)
     {
         InitializeComponent();
         _tokenStore = tokenStore;
@@ -47,7 +45,6 @@ public partial class SettingsWindow : Window
         _resumePreference = new ResumePreferenceStore(AppPaths.ResumePreferenceFile);
         _checkUpdates = checkUpdates;
         _openPendingRecords = openPendingRecords;
-        _rollbackVersion = rollbackVersion;
         RefreshDataPath();
         DeviceNameBox.Text = _deviceNameStore.Load();
         VersionText.Text = $"目前版本：v{AppVersion.Current}";
@@ -385,8 +382,6 @@ public partial class SettingsWindow : Window
             : 20;
 
     private void OpenPendingRecords_Click(object sender, RoutedEventArgs e) => _openPendingRecords();
-
-    private void Rollback_Click(object sender, RoutedEventArgs e) => _rollbackVersion();
 
     private void ResetRestartPrompt_Click(object sender, RoutedEventArgs e)
     {

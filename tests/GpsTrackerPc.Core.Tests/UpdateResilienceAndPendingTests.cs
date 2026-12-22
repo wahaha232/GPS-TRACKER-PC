@@ -149,7 +149,7 @@ public class UpdateResilienceTests : IDisposable
     }
 
     [Fact]
-    public void RollbackRestoresBackupAndKeepsItUntilExpiry()
+    public void RollbackRestoresBackupAndCleanupDeletesIt()
     {
         var exe = Path.Combine(_root, "GpsTrackerPc.exe");
         var old = exe + ".old";
@@ -162,7 +162,6 @@ public class UpdateResilienceTests : IDisposable
         Assert.Equal("old", File.ReadAllText(exe));
         Assert.True(File.Exists(old));
 
-        File.SetLastWriteTimeUtc(old, DateTime.UtcNow.AddDays(-8));
         UpdateInstaller.CleanupOldVersion(exe);
         Assert.False(File.Exists(old));
     }

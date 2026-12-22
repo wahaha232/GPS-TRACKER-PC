@@ -472,7 +472,7 @@ public partial class MainWindow : Window
             UpdateInstaller.CleanupOldVersion(executable);
         }
 
-        // 新版本已成功載入頁面，背景下載的暫存檔可以清掉；.old 會保留 7 天供回復。
+        // 新版本已成功載入頁面，.old 與背景下載的暫存檔都可以清掉。
         UpdateInstaller.CleanupDownloads(AppPaths.UpdateDownloadDirectory, AppVersion.Current);
     }
 
@@ -642,8 +642,7 @@ public partial class MainWindow : Window
                 ShowUpdateWindow(initialUpdate: null);
                 return Task.CompletedTask;
             },
-            OpenPendingRecords,
-            RollbackToPreviousVersion)
+            OpenPendingRecords)
         {
             Owner = this,
         };
@@ -1102,76 +1101,6 @@ public partial class MainWindow : Window
                 this,
                 "無法重新啟動程式，請手動關閉後再開啟：\n\n" + ex.Message,
                 "重啟失敗",
-                MessageBoxButton.OK,
-                MessageBoxImage.Warning);
-            return;
-        }
-
-        ReleaseResources();
-        Application.Current.Shutdown();
-    }
-
-    /// <summary>設定畫面的「回復上一個版本」：換回 .old 後重啟。</summary>
-    private void RollbackToPreviousVersion()
-    {
-        var executable = UpdateInstaller.CurrentExecutablePath;
-        if (!File.Exists(executable + ".old"))
-        {
-            MessageBox.Show(
-                this,
-                "找不到上一個版本。已經成功啟動過新版本一段時間，舊版備份可能已被清理。",
-                "無法回復",
-                MessageBoxButton.OK,
-                MessageBoxImage.Information);
-            return;
-        }
-
-        var answer = MessageBox.Show(
-            this,
-            "要換回上一個版本並重新啟動嗎？\n\n目前的模擬路線會先暫停並暫存。",
-            "回復上一個版本",
-            MessageBoxButton.YesNo,
-            MessageBoxImage.Question);
-        if (answer != MessageBoxResult.Yes)
-        {
-            return;
-        }
-
-        var snapshot = _simulatorView?.PrepareForRestart();
-        if (snapshot != null)
-        {
-            try
-            {
-                _resumeStore.Save(snapshot);
-            }
-            catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
-            {
-                MessageBox.Show(
-                    this,
-                    "無法暫存模擬路線，已取消回復：\n\n" + ex.Message,
-                    "回復失敗",
-                    MessageBoxButton.OK,
-                    MessageBoxImage.Warning);
-                return;
-            }
-        }
-
-        _restartPending = true;
-        var result = UpdateInstaller.Rollback(executable, () =>
-        {
-            Process.Start(new ProcessStartInfo(executable)
-            {
-                UseShellExecute = true,
-                Arguments = "--restarted-for-update",
-            });
-        });
-        if (!result.Success)
-        {
-            _restartPending = false;
-            MessageBox.Show(
-                this,
-                "無法回復上一個版本：\n\n" + result.ErrorMessage,
-                "回復失敗",
                 MessageBoxButton.OK,
                 MessageBoxImage.Warning);
             return;
