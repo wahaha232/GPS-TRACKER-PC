@@ -372,6 +372,73 @@ public class SocialTests : IDisposable
         Assert.Equal("https://example.com", SocialValidation.NormalizeServer("https://example.com/"));
     }
 
+    [Theory]
+    [InlineData("https://ntfy.sh", true)]
+    [InlineData("https://ntfy.example.com/relay", true)]
+    [InlineData("https://8.8.8.8", true)]
+    [InlineData("https://[2001:4860:4860::8888]", true)]
+    [InlineData("http://ntfy.sh", false)]
+    [InlineData("https://localhost", false)]
+    [InlineData("https://nas", false)]
+    [InlineData("https://nas.local", false)]
+    [InlineData("https://router.lan", false)]
+    [InlineData("https://127.0.0.1", false)]
+    [InlineData("https://10.1.2.3", false)]
+    [InlineData("https://172.16.0.1", false)]
+    [InlineData("https://192.168.1.1", false)]
+    [InlineData("https://169.254.169.254", false)]
+    [InlineData("https://100.64.0.1", false)]
+    [InlineData("https://0.0.0.0", false)]
+    [InlineData("https://[::1]", false)]
+    [InlineData("https://[fd00::1]", false)]
+    [InlineData("https://[fe80::1]", false)]
+    [InlineData("https://[::ffff:192.168.1.1]", false)]
+    public void RelayServerMustBePublicHttps(string server, bool expected)
+    {
+        Assert.Equal(expected, SocialValidation.TryParseServer(server, out _));
+    }
+
+    [Fact]
+    public void SettingsFileIsEncryptedAndLegacyPlaintextIsMigrated()
+    {
+        var path = Path.Combine(_root, "social.json");
+        var target = SocialCrypto.CreateTarget(SocialTargetKind.Group, "家人", SocialLimits.DefaultServer, DateTimeOffset.Now);
+
+        // 舊版明文檔：要讀得出來，並自動改存加密格式。
+        File.WriteAllText(path, JsonSerializer.Serialize(new
+        {
+            version = 1,
+            deviceId = "device-12345678",
+            server = SocialLimits.DefaultServer,
+            targets = new[] { target },
+        }, new JsonSerializerOptions(JsonSerializerDefaults.Web)));
+
+        var loaded = new SocialSettingsStore(path).Load();
+
+        Assert.Equal(target.KeyBase64, Assert.Single(loaded.Targets).KeyBase64);
+        var raw = File.ReadAllBytes(path);
+        Assert.NotEqual((byte)'{', raw[0]);
+        Assert.DoesNotContain(target.KeyBase64, Encoding.UTF8.GetString(raw));
+        Assert.Equal(target.Id, Assert.Single(new SocialSettingsStore(path).Load().Targets).Id);
+    }
+
+    [Fact]
+    public async Task TransportRejectsOversizedPollResponse()
+    {
+        var target = SocialCrypto.CreateTarget(SocialTargetKind.Friend, "好友", SocialLimits.DefaultServer, DateTimeOffset.Now);
+        var handler = new FakeHandler
+        {
+            // 單一行超過上限、沒有換行：以前會整行讀進記憶體。
+            Response = _ => new HttpResponseMessage(HttpStatusCode.OK)
+            {
+                Content = new ByteArrayContent(new byte[NtfySocialTransport.MaxPollBytes + 1024]),
+            },
+        };
+
+        await Assert.ThrowsAsync<IOException>(
+            () => new NtfySocialTransport(new HttpClient(handler)).PollAsync(target, null));
+    }
+
     [Fact]
     public void DeviceIdIsPreservedWhenSettingsAreSaved()
     {

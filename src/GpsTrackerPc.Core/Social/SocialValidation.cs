@@ -1,3 +1,6 @@
+using System.Net;
+using System.Net.Sockets;
+
 namespace GpsTrackerPc.Core.Social;
 
 /// <summary>邀請碼與本機設定共用的格式檢查；所有外部字串都要先經過這裡。</summary>
@@ -57,7 +60,9 @@ public static class SocialValidation
             return false;
         }
 
-        if (uri.Scheme != Uri.UriSchemeHttps && uri.Scheme != Uri.UriSchemeHttp)
+        // 邀請碼可以指定中繼伺服器：只接受 https 的公開主機，
+        // 避免邀請碼把程式導去連內網或本機服務。
+        if (uri.Scheme != Uri.UriSchemeHttps || IsPrivateHost(uri))
         {
             return false;
         }
@@ -72,6 +77,41 @@ public static class SocialValidation
 
         server = uri.GetLeftPart(UriPartial.Path).TrimEnd('/');
         return true;
+    }
+
+    // shortcut: 只看網址字面（IP、localhost、單節名稱、.local／.internal／.lan），不做 DNS 解析；
+    // 公開網域解析到內網位址（DNS rebinding）擋不到，要擋得在連線時檢查實際 IP。
+    private static bool IsPrivateHost(Uri uri)
+    {
+        if (IPAddress.TryParse(uri.Host.Trim('[', ']'), out var ip))
+        {
+            if (ip.IsIPv4MappedToIPv6)
+            {
+                ip = ip.MapToIPv4();
+            }
+
+            if (ip.AddressFamily == AddressFamily.InterNetworkV6)
+            {
+                // ::1、::、fe80::/10、fec0::/10、fc00::/7
+                return IPAddress.IsLoopback(ip) || ip.Equals(IPAddress.IPv6Any) ||
+                       ip.IsIPv6LinkLocal || ip.IsIPv6SiteLocal || ip.IsIPv6UniqueLocal;
+            }
+
+            var b = ip.GetAddressBytes();
+            return b[0] is 0 or 10 or 127 ||
+                   (b[0] == 100 && b[1] is >= 64 and <= 127) || // 100.64.0.0/10（電信級 NAT）
+                   (b[0] == 169 && b[1] == 254) ||
+                   (b[0] == 172 && b[1] is >= 16 and <= 31) ||
+                   (b[0] == 192 && b[1] == 168);
+        }
+
+        var host = uri.IdnHost.TrimEnd('.');
+        return !host.Contains('.') ||
+               string.Equals(host, "localhost", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".localhost", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".local", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".internal", StringComparison.OrdinalIgnoreCase) ||
+               host.EndsWith(".lan", StringComparison.OrdinalIgnoreCase);
     }
 
     public static bool IsValidLatitude(double value) => double.IsFinite(value) && value is >= -90.0 and <= 90.0;

@@ -1,6 +1,7 @@
 using System.Net;
 using System.Text;
 using System.Text.Json;
+using GpsTrackerPc.Simulation.Util;
 
 namespace GpsTrackerPc.Core.Social;
 
@@ -26,6 +27,11 @@ public sealed class NtfySocialTransport : ISocialTransport
 {
     private const string UserAgent = "GpsTrackerPc/1.0";
     private const int MaxPollLines = 2000;
+
+    /// <summary>一次輪詢回應的上限；正常 2000 則加密位置約 2 MB，惡意伺服器不能把記憶體吃光。</summary>
+    public const long MaxPollBytes = 4L * 1024 * 1024;
+
+    private const int MaxErrorBytes = 4096;
 
     private readonly HttpClient _httpClient;
 
@@ -83,7 +89,7 @@ public sealed class NtfySocialTransport : ISocialTransport
         await using var stream = await response.Content
             .ReadAsStreamAsync(cancellationToken)
             .ConfigureAwait(false);
-        using var reader = new StreamReader(stream, Encoding.UTF8);
+        using var reader = new StreamReader(BoundedIo.Limit(stream, MaxPollBytes), Encoding.UTF8);
 
         var snapshots = new List<SocialSnapshot>();
         string? lastMessageId = null;
@@ -182,7 +188,12 @@ public sealed class NtfySocialTransport : ISocialTransport
         var detail = string.Empty;
         try
         {
-            detail = await response.Content.ReadAsStringAsync(cancellationToken).ConfigureAwait(false);
+            await using var stream = await response.Content.ReadAsStreamAsync(cancellationToken).ConfigureAwait(false);
+            var buffer = new byte[MaxErrorBytes];
+            var read = await stream
+                .ReadAtLeastAsync(buffer, buffer.Length, throwOnEndOfStream: false, cancellationToken)
+                .ConfigureAwait(false);
+            detail = Encoding.UTF8.GetString(buffer, 0, read);
             detail = detail.Replace('\r', ' ').Replace('\n', ' ').Trim();
             if (detail.Length > 200)
             {

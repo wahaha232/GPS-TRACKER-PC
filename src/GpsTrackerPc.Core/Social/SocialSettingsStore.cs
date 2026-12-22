@@ -1,5 +1,6 @@
 using System.Text.Encodings.Web;
 using System.Text.Json;
+using GpsTrackerPc.Core.Security;
 using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.Core.Social;
@@ -35,12 +36,20 @@ public sealed class SocialSettingsStore
 
     private readonly string _filePath;
     private readonly Func<DateTimeOffset> _clock;
+    private readonly ISecretProtector _protector;
     private readonly object _gate = new();
 
-    public SocialSettingsStore(string filePath, Func<DateTimeOffset>? clock = null)
+    /// <summary>上一次讀到的是舊版明文檔；讀完要改存成加密格式。</summary>
+    private bool _readPlaintext;
+
+    public SocialSettingsStore(
+        string filePath,
+        Func<DateTimeOffset>? clock = null,
+        ISecretProtector? protector = null)
     {
         _filePath = Path.GetFullPath(filePath);
         _clock = clock ?? (() => DateTimeOffset.Now);
+        _protector = protector ?? new DpapiSecretProtector();
     }
 
     public string FilePath => _filePath;
@@ -59,9 +68,10 @@ public sealed class SocialSettingsStore
             }
             else
             {
-                var stored = JsonFile.Read<SocialSettings>(_filePath, SerializerOptions);
+                _readPlaintext = false;
+                var stored = JsonFile.Read<SocialSettings>(_filePath, SerializerOptions, Decode);
                 // 壞檔已被改名保留，可以存新的；檔案還在代表只是暫時讀不到，不能用空設定蓋掉（裡面有群組金鑰）。
-                needsSave = stored is null && !File.Exists(_filePath);
+                needsSave = (stored is null && !File.Exists(_filePath)) || (stored is not null && _readPlaintext);
                 settings = stored ?? new SocialSettings();
             }
 
@@ -156,10 +166,27 @@ public sealed class SocialSettingsStore
         return SocialCrypto.CreateTarget(kind, targetName, settings.Server, _clock());
     }
 
+    // 群組金鑰等同可長期讀取好友位置的權杖，用 DPAPI 加密存放（只有同一個 Windows 使用者能解開）。
     private void SaveCore(SocialSettings settings)
     {
-        JsonFile.Write(_filePath, settings, SerializerOptions);
+        JsonFile.Write(_filePath, settings, SerializerOptions, _protector.Protect);
     }
+
+    /// <summary>舊版是明文 JSON（以 <c>{</c> 或 BOM 開頭）：照原樣讀，並標記稍後改存加密格式。</summary>
+    private byte[] Decode(byte[] bytes)
+    {
+        var start = bytes.AsSpan().StartsWith(Utf8Bom) ? Utf8Bom.Length : 0;
+        var first = bytes.AsSpan(start).TrimStart(" \t\r\n"u8);
+        if (!first.IsEmpty && first[0] == (byte)'{')
+        {
+            _readPlaintext = true;
+            return bytes[start..];
+        }
+
+        return _protector.Unprotect(bytes);
+    }
+
+    private static ReadOnlySpan<byte> Utf8Bom => [0xEF, 0xBB, 0xBF];
 
     /// <summary>修正缺漏／不合法欄位；回傳是否有變更。</summary>
     private static bool Normalize(SocialSettings settings)
