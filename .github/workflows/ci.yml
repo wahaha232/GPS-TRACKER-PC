@@ -1,0 +1,48 @@
+name: CI
+
+# 推送到任何分支：編譯＋測試（不發版）。發版請用 desktop-release.yml。
+on:
+  push:
+    branches: ["**"]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ci-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  security:
+    uses: ./.github/workflows/security.yml
+
+  test:
+    runs-on: windows-latest
+    env:
+      # 和發版流程相同：App 建置時會複製網站資料夾。
+      WebSourceRoot: ${{ github.workspace }}\android-app-dev\gpstracker-web\
+
+    steps:
+      - name: Checkout PC repo
+        uses: actions/checkout@v4
+
+      - name: Checkout gpstracker-web
+        uses: actions/checkout@v4
+        with:
+          repository: wahaha232/ANDROID-APP-DEV
+          path: android-app-dev
+          sparse-checkout: gpstracker-web
+          sparse-checkout-cone-mode: true
+
+      - name: Setup .NET
+        uses: actions/setup-dotnet@v4
+        with:
+          dotnet-version: 9.0.x
+
+      - name: Test (C#)
+        run: dotnet test GpsTrackerPc.sln -c Release --nologo
+
+      - name: Test (JS)
+        shell: bash
+        run: node --test tests/js/*.test.js
