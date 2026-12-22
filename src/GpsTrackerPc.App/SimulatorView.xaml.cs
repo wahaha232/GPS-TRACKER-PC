@@ -13,6 +13,7 @@ using GpsTrackerPc.App.Infrastructure;
 using GpsTrackerPc.Core.Gpx;
 using GpsTrackerPc.Core.Security;
 using GpsTrackerPc.Core.Simulator;
+using GpsTrackerPc.Core.Util;
 using GpsTrackerPc.Simulation.Model;
 using GpsTrackerPc.Simulation.Routes;
 using Microsoft.Web.WebView2.Core;
@@ -481,14 +482,7 @@ public partial class SimulatorView : UserControl
             }
 
             var core = MapView.CoreWebView2;
-
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = true;
-#if DEBUG
-            core.Settings.AreDevToolsEnabled = true;
-#else
-            core.Settings.AreDevToolsEnabled = false;
-#endif
+            WebViewHost.Configure(core, SimulatorHost);
 
             core.SetVirtualHostNameToFolderMapping(
                 SimulatorHost,
@@ -527,7 +521,8 @@ public partial class SimulatorView : UserControl
 
     private void Core_WebMessageReceived(object? sender, CoreWebView2WebMessageReceivedEventArgs e)
     {
-        if (_closing)
+        // 只接受自己模擬頁送來的訊息（萬一被導到其他網頁，也不能控制模擬）。
+        if (_closing || !LocalSafety.IsLocalPage(e.Source, SimulatorHost))
         {
             return;
         }
@@ -536,7 +531,7 @@ public partial class SimulatorView : UserControl
         {
             using var document = JsonDocument.Parse(e.WebMessageAsJson);
             var root = document.RootElement;
-            if (!root.TryGetProperty("type", out var typeNode))
+            if (root.ValueKind != JsonValueKind.Object || !root.TryGetProperty("type", out var typeNode))
             {
                 return;
             }
@@ -628,9 +623,9 @@ public partial class SimulatorView : UserControl
                     break;
             }
         }
-        catch (JsonException)
+        catch (Exception ex) when (ex is JsonException or InvalidOperationException or FormatException)
         {
-            // 忽略格式不正確的訊息。
+            // 忽略格式不正確的訊息（欄位型別不對時 GetString／GetDouble 會丟 InvalidOperationException）。
         }
     }
 

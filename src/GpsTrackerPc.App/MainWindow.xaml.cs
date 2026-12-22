@@ -224,14 +224,8 @@ public partial class MainWindow : Window
             ApplyWebTheme(ThemeManager.Current);
             ThemeManager.Changed += ThemeManager_Changed;
 
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = true;
+            WebViewHost.Configure(core, VirtualHost, DataHost);
             core.Settings.IsZoomControlEnabled = true;
-#if DEBUG
-            core.Settings.AreDevToolsEnabled = true;
-#else
-            core.Settings.AreDevToolsEnabled = false;
-#endif
 
             // 網頁本體與資料分開對應；網頁的相對 data/ 由注入的 script 導到 DataHost。
             core.SetVirtualHostNameToFolderMapping(
@@ -250,7 +244,6 @@ public partial class MainWindow : Window
             }
 
             core.NavigationCompleted += Core_NavigationCompleted;
-            core.NewWindowRequested += Core_NewWindowRequested;
             core.ProcessFailed += Core_ProcessFailed;
 
             _navigationStarted = true;
@@ -449,23 +442,6 @@ public partial class MainWindow : Window
         }
 
         ShowError($"載入本機網頁失敗（{e.WebErrorStatus}）。\n\n請確認 WebView2 Runtime 已安裝，且輸出資料夾的 web\\ 內容完整。");
-    }
-
-    private void Core_NewWindowRequested(object? sender, CoreWebView2NewWindowRequestedEventArgs e)
-    {
-        if (_closing)
-        {
-            e.Handled = true;
-            return;
-        }
-
-        // 外部連結（例如地圖 attribution）交給預設瀏覽器，不在 App 內另開視窗。
-        e.Handled = true;
-        if (Uri.TryCreate(e.Uri, UriKind.Absolute, out var uri) &&
-            (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps))
-        {
-            Process.Start(new ProcessStartInfo(uri.AbsoluteUri) { UseShellExecute = true });
-        }
     }
 
     private void Core_ProcessFailed(object? sender, CoreWebView2ProcessFailedEventArgs e)
@@ -1673,7 +1649,6 @@ public partial class MainWindow : Window
             if (Browser.CoreWebView2 is { } core)
             {
                 core.NavigationCompleted -= Core_NavigationCompleted;
-                core.NewWindowRequested -= Core_NewWindowRequested;
                 core.ProcessFailed -= Core_ProcessFailed;
             }
         }

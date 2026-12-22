@@ -1,4 +1,5 @@
 using System.IO;
+using GpsTrackerPc.Core.Util;
 
 namespace GpsTrackerPc.App.Infrastructure;
 
@@ -96,6 +97,12 @@ internal static class AppPaths
         try
         {
             normalized = Path.GetFullPath(path);
+            error = LocalSafety.CheckDataDirectory(normalized, Root, AppContext.BaseDirectory);
+            if (error != null)
+            {
+                return false;
+            }
+
             Directory.CreateDirectory(normalized);
 
             // 實際寫一個暫存檔，確認不是只有讀取權限（例如受保護的系統資料夾）。

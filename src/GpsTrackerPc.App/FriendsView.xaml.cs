@@ -168,13 +168,7 @@ public partial class FriendsView : UserControl
             }
 
             var core = MapView.CoreWebView2;
-            core.Settings.IsStatusBarEnabled = false;
-            core.Settings.AreDefaultContextMenusEnabled = true;
-#if DEBUG
-            core.Settings.AreDevToolsEnabled = true;
-#else
-            core.Settings.AreDevToolsEnabled = false;
-#endif
+            WebViewHost.Configure(core, FriendsHost);
             core.SetVirtualHostNameToFolderMapping(
                 FriendsHost,
                 friendsRoot,
