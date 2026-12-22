@@ -577,8 +577,8 @@ public partial class MainWindow : Window
         _friendsView.Focus();
     }
 
-    /// <summary>從工具列圖示區回到主視窗。</summary>
-    private void ShowFromTray()
+    /// <summary>從工具列圖示區回到主視窗；再次開啟程式時也會呼叫。</summary>
+    internal void ShowFromTray()
     {
         Show();
         if (WindowState == WindowState.Minimized)
@@ -1107,9 +1107,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _closing = true;
-        _simulatorView?.Shutdown();
-        _friendsView?.Shutdown();
+        ReleaseResources();
         Application.Current.Shutdown();
     }
 
@@ -1179,9 +1177,7 @@ public partial class MainWindow : Window
             return;
         }
 
-        _closing = true;
-        _simulatorView?.Shutdown();
-        _friendsView?.Shutdown();
+        ReleaseResources();
         Application.Current.Shutdown();
     }
 
@@ -1621,6 +1617,15 @@ public partial class MainWindow : Window
             }
         }
 
+        ReleaseResources();
+    }
+
+    /// <summary>
+    /// 停止計時器、解除事件、釋放網路與系統匣圖示。一般關閉和更新／回復重啟都要走這裡，
+    /// 否則重啟時系統匣會留下殘影圖示。
+    /// </summary>
+    private void ReleaseResources()
+    {
         _closing = true;
         _pendingUploadTimer.Stop();
         _networkTimer.Stop();

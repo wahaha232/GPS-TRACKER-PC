@@ -86,7 +86,8 @@ public class UpdateResilienceTests : IDisposable
 
             Assert.Equal(url, uri);
             var range = request.Headers.Range;
-            if (range?.Ranges.FirstOrDefault() is { From: 3 } && range.Ranges.First().To == null)
+            if (range?.Ranges.FirstOrDefault() is { From: 3 } && range.Ranges.First().To == null &&
+                request.Headers.IfRange?.EntityTag?.Tag == "\"v1\"")
             {
                 sawRange = true;
                 return Binary(content.Skip(3).ToArray(), HttpStatusCode.PartialContent);
@@ -97,6 +98,7 @@ public class UpdateResilienceTests : IDisposable
 
         var destination = Path.Combine(_root, "GpsTrackerPc.exe");
         await File.WriteAllBytesAsync(destination + ".part", content.Take(3).ToArray());
+        await File.WriteAllTextAsync(destination + ".part.etag", "\"v1\"");
         var service = new UpdateService(new HttpClient(handler));
         var update = new UpdateInfo("0.9.0", "GPS Tracker PC v0.9.0", url, checksumUrl, "GpsTrackerPc.exe", content.Length, null);
 
@@ -105,6 +107,45 @@ public class UpdateResilienceTests : IDisposable
         Assert.True(sawRange);
         Assert.Equal(content, await File.ReadAllBytesAsync(destination));
         Assert.False(File.Exists(destination + ".part"));
+        Assert.False(File.Exists(destination + ".part.etag"));
+    }
+
+    [Theory]
+    [InlineData(true)]  // 有 ETag，但 Release 已換檔：伺服器忽略 Range 整份重傳
+    [InlineData(false)] // 舊版留下的 .part 沒有 ETag：不續傳，從頭下載
+    public async Task DownloadDoesNotStitchOldPartOntoReplacedFile(bool hasEtag)
+    {
+        const string url =
+            "https://github.com/wahaha232/GPS-TRACKER-PC/releases/download/gpstracker-desktop-beta/GpsTrackerPc.exe";
+        const string checksumUrl = url + ".sha256";
+        var content = Encoding.UTF8.GetBytes("NEWNEW");
+        var hash = Convert.ToHexString(SHA256.HashData(content)).ToLowerInvariant();
+        var sentRange = false;
+        var handler = new RoutingHandler(request =>
+        {
+            if (request.RequestUri!.AbsoluteUri == checksumUrl)
+            {
+                return Text($"{hash}  GpsTrackerPc.exe");
+            }
+
+            sentRange |= request.Headers.Range != null;
+            // 模擬 GitHub：If-Range 的 ETag 和目前檔案不同，就回 200 整份。
+            return Binary(content);
+        });
+
+        var destination = Path.Combine(_root, "GpsTrackerPc.exe");
+        await File.WriteAllBytesAsync(destination + ".part", Encoding.UTF8.GetBytes("old"));
+        if (hasEtag)
+        {
+            await File.WriteAllTextAsync(destination + ".part.etag", "\"old-version\"");
+        }
+
+        var update = new UpdateInfo("0.9.0", "GPS Tracker PC v0.9.0", url, checksumUrl, "GpsTrackerPc.exe", content.Length, null);
+
+        await new UpdateService(new HttpClient(handler)).DownloadWithResumeAsync(update, destination);
+
+        Assert.Equal(hasEtag, sentRange);
+        Assert.Equal(content, await File.ReadAllBytesAsync(destination));
     }
 
     [Fact]

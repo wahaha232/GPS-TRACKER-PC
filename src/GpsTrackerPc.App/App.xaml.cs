@@ -13,8 +13,14 @@ namespace GpsTrackerPc.App;
 public partial class App : Application
 {
     private const string SingleInstanceMutexName = @"Local\GpsTrackerPc-SingleInstance";
+    private const string ActivateEventName = @"Local\GpsTrackerPc-Activate";
+    private const long MaxCrashLogBytes = 1024 * 1024;
+    private static readonly object CrashLogGate = new();
+    private static string? _lastCrashKey;
+    private static DateTime _lastCrashAtUtc;
     private bool _crashReported;
     private Mutex? _singleInstanceMutex;
+    private EventWaitHandle? _activateEvent;
 
     /// <summary>設定的本機資料夾無法使用時，這裡會有提示文字，主視窗載入後顯示。</summary>
     public static string? StartupDataDirectoryWarning { get; private set; }
@@ -31,6 +37,14 @@ public partial class App : Application
             Shutdown();
             return;
         }
+
+        _activateEvent = new EventWaitHandle(false, EventResetMode.AutoReset, ActivateEventName);
+        ThreadPool.RegisterWaitForSingleObject(
+            _activateEvent,
+            (_, _) => Dispatcher.BeginInvoke(() => Windows.OfType<MainWindow>().FirstOrDefault()?.ShowFromTray()),
+            null,
+            Timeout.Infinite,
+            executeOnlyOnce: false);
 
         // 剛安裝的新版本連續啟動失敗（首頁一直沒載入成功）時，自動換回上一個版本。
         var executable = UpdateInstaller.CurrentExecutablePath;
@@ -88,8 +102,16 @@ public partial class App : Application
             while (stopwatch.Elapsed < TimeSpan.FromSeconds(20))
             {
                 Thread.Sleep(250);
-                if (_singleInstanceMutex.WaitOne(0))
+                try
                 {
+                    if (_singleInstanceMutex.WaitOne(0))
+                    {
+                        return true;
+                    }
+                }
+                catch (AbandonedMutexException)
+                {
+                    // 舊行程沒釋放就結束（例如當掉）；此時已取得擁有權。
                     return true;
                 }
             }
@@ -97,6 +119,18 @@ public partial class App : Application
 
         _singleInstanceMutex.Dispose();
         _singleInstanceMutex = null;
+
+        // 叫已開啟的視窗出來（可能縮在系統匣，不好找）；舊版沒有這個訊號時才跳提示。
+        if (EventWaitHandle.TryOpenExisting(ActivateEventName, out var activate))
+        {
+            using (activate)
+            {
+                activate.Set();
+            }
+
+            return false;
+        }
+
         MessageBox.Show(
             "GPS Tracker PC 已經在執行中，請使用已開啟的視窗。",
             "程式已在執行",
@@ -118,6 +152,7 @@ public partial class App : Application
 
         _singleInstanceMutex?.Dispose();
         _singleInstanceMutex = null;
+        _activateEvent?.Dispose();
         base.OnExit(e);
     }
 
@@ -168,11 +203,32 @@ public partial class App : Application
     {
         try
         {
-            Directory.CreateDirectory(AppPaths.Root);
-            var entry =
-                $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {source}{Environment.NewLine}" +
-                exception + Environment.NewLine + Environment.NewLine;
-            File.AppendAllText(AppPaths.CrashLogFile, entry, Encoding.UTF8);
+            lock (CrashLogGate)
+            {
+                // 同一個錯誤 30 秒內只記一次（例如 WebView2 掛掉後計時器每 0.5 秒失敗一次）。
+                var key = exception.GetType().FullName + "|" + exception.Message;
+                var now = DateTime.UtcNow;
+                if (key == _lastCrashKey && now - _lastCrashAtUtc < TimeSpan.FromSeconds(30))
+                {
+                    return;
+                }
+
+                _lastCrashKey = key;
+                _lastCrashAtUtc = now;
+
+                Directory.CreateDirectory(AppPaths.Root);
+                var log = new FileInfo(AppPaths.CrashLogFile);
+                if (log.Exists && log.Length > MaxCrashLogBytes)
+                {
+                    // 只保留一份舊記錄（crash.log.1），總共最多約 2 MB。
+                    File.Move(log.FullName, log.FullName + ".1", overwrite: true);
+                }
+
+                var entry =
+                    $"[{DateTimeOffset.Now:yyyy-MM-dd HH:mm:ss zzz}] {source}{Environment.NewLine}" +
+                    exception + Environment.NewLine + Environment.NewLine;
+                File.AppendAllText(AppPaths.CrashLogFile, entry, Encoding.UTF8);
+            }
         }
         catch (Exception)
         {

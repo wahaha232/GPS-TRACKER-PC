@@ -449,10 +449,12 @@ public sealed class UpdateService
             {
                 TryDelete(destinationPath);
                 TryDelete(partPath);
+                TryDelete(partPath + ".etag");
                 throw new UpdateException("SHA-256 檢查碼不符，已刪除下載檔");
             }
 
             File.Move(partPath, destinationPath, overwrite: true);
+            TryDelete(partPath + ".etag");
             progress?.Report(new UpdateDownloadProgress(1.0, new FileInfo(destinationPath).Length, null, 0));
         }
         catch
@@ -460,6 +462,7 @@ public sealed class UpdateService
             if (!keepPartial)
             {
                 TryDelete(partPath);
+                TryDelete(partPath + ".etag");
             }
 
             throw;
@@ -473,11 +476,21 @@ public sealed class UpdateService
         IProgress<UpdateDownloadProgress>? progress,
         CancellationToken cancellationToken)
     {
+        // 記下第一次下載時的 ETag；續傳時用 If-Range 確認還是同一個檔案，
+        // Release 被覆蓋時伺服器會整份重傳，不會把新舊內容接在一起。
+        var etagPath = partPath + ".etag";
+        var etag = start > 0 ? TryReadEtag(etagPath) : null;
+        if (etag is null)
+        {
+            start = 0;
+        }
+
         using var request = new HttpRequestMessage(HttpMethod.Get, update.DownloadUrl);
         AddHeaders(request);
         if (start > 0)
         {
             request.Headers.Range = new System.Net.Http.Headers.RangeHeaderValue(start, null);
+            request.Headers.IfRange = new System.Net.Http.Headers.RangeConditionHeaderValue(etag!);
         }
 
         using var response = await SendAsync(request, cancellationToken).ConfigureAwait(false);
@@ -491,8 +504,20 @@ public sealed class UpdateService
         var append = start > 0 && response.StatusCode == HttpStatusCode.PartialContent;
         if (start > 0 && !append)
         {
-            // 伺服器忽略 Range，只能從頭下載。
+            // 伺服器忽略 Range，或 If-Range 不符（檔案已換）：只能從頭下載。
             start = 0;
+        }
+
+        if (!append)
+        {
+            if (response.Headers.ETag is { IsWeak: false } newEtag)
+            {
+                File.WriteAllText(etagPath, newEtag.ToString());
+            }
+            else
+            {
+                TryDelete(etagPath);
+            }
         }
 
         var contentLength = response.Content.Headers.ContentLength;
@@ -698,6 +723,22 @@ public sealed class UpdateService
         }
 
         return source;
+    }
+
+    private static System.Net.Http.Headers.EntityTagHeaderValue? TryReadEtag(string path)
+    {
+        try
+        {
+            return File.Exists(path) &&
+                   System.Net.Http.Headers.EntityTagHeaderValue.TryParse(File.ReadAllText(path).Trim(), out var tag) &&
+                   !tag.IsWeak
+                ? tag
+                : null;
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return null;
+        }
     }
 
     private static void TryDelete(string path)

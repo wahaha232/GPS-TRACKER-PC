@@ -150,7 +150,9 @@ public sealed class UploadQuotaStore
         return next;
     }
 
-    private static string Today(DateTimeOffset now) => now.ToLocalTime().ToString("yyyy-MM-dd");
+    // 存進檔案的日期一律用西元格式；泰文等佛曆文化下年份會差 543 年。
+    private static string Today(DateTimeOffset now) =>
+        now.ToLocalTime().ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture);
 
     private sealed class QuotaDocument
     {
