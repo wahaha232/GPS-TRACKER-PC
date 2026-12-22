@@ -19,7 +19,8 @@ public sealed record GpxImportItemResult(
 public sealed record GpxImportProgress(int Index, GpxImportItemResult Result);
 
 /// <summary>
-/// 依序一筆一筆上傳；任何一筆失敗或重複都只記錄結果，不中斷後面的檔案。
+/// 依序一筆一筆上傳；一般失敗或重複只記錄結果，不中斷後面的檔案。
+/// Token 無效或被 GitHub 限速時，後面的檔案直接標成未上傳。
 /// </summary>
 public sealed class GpxImportBatch
 {
@@ -41,13 +42,20 @@ public sealed class GpxImportBatch
         CancellationToken cancellationToken = default)
     {
         var results = new List<GpxImportItemResult>(candidates.Count);
+        string? stopReason = null;
         for (var index = 0; index < candidates.Count; index++)
         {
             var candidate = candidates[index];
             cancellationToken.ThrowIfCancellationRequested();
 
             GpxImportItemResult result;
-            if (candidate.Build.Error != null)
+            if (stopReason != null)
+            {
+                // Token 無效或被 GitHub 限速：後面的不再打 API，避免延長限制時間。
+                result = new GpxImportItemResult(
+                    candidate.FileName, GpxImportItemStatus.Failed, "未上傳：" + stopReason);
+            }
+            else if (candidate.Build.Error != null)
             {
                 result = new GpxImportItemResult(
                     candidate.FileName,
@@ -59,6 +67,11 @@ public sealed class GpxImportBatch
                 try
                 {
                     var upload = await _uploader.UploadAsync(candidate.Build, cancellationToken).ConfigureAwait(false);
+                    if (upload.Status == UploadStatus.Failed && upload.FailureKind == UploadFailureKind.StopAll)
+                    {
+                        stopReason = upload.ErrorMessage ?? "上傳失敗";
+                    }
+
                     result = upload.Status switch
                     {
                         UploadStatus.Uploaded => new GpxImportItemResult(

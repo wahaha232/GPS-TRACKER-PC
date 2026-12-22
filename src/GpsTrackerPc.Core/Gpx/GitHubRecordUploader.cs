@@ -14,18 +14,33 @@ public enum UploadStatus
     Failed,
 }
 
+/// <summary>失敗後該怎麼處理後面的紀錄。</summary>
+public enum UploadFailureKind
+{
+    /// <summary>暫時性（網路、衝突、伺服器錯誤）：下一輪再試。</summary>
+    Retry,
+
+    /// <summary>這一筆本身有問題：跳過它，後面的照傳。</summary>
+    SkipRecord,
+
+    /// <summary>Token 無效、沒權限或被 GitHub 限速：後面的都先不要傳。</summary>
+    StopAll,
+}
+
 public sealed record UploadResult(
     UploadStatus Status,
     string? TrackId = null,
     string? ErrorMessage = null,
-    string? Warning = null)
+    string? Warning = null,
+    UploadFailureKind FailureKind = UploadFailureKind.Retry)
 {
     public static UploadResult Uploaded(string trackId, string? warning = null) =>
         new(UploadStatus.Uploaded, trackId, Warning: warning);
 
     public static UploadResult Duplicate(string trackId) => new(UploadStatus.Duplicate, trackId);
 
-    public static UploadResult Failed(string message) => new(UploadStatus.Failed, ErrorMessage: message);
+    public static UploadResult Failed(string message, UploadFailureKind kind = UploadFailureKind.Retry) =>
+        new(UploadStatus.Failed, ErrorMessage: message, FailureKind: kind);
 }
 
 /// <summary>批次匯入用的上傳介面；方便用假的實作測試「失敗不中斷整批」。</summary>
@@ -87,17 +102,17 @@ public sealed class GitHubRecordUploader : IRecordUploader
     {
         if (build.Error != null)
         {
-            return UploadResult.Failed(GpxErrors.Get(build.Error));
+            return UploadResult.Failed(GpxErrors.Get(build.Error), UploadFailureKind.SkipRecord);
         }
 
         if (build.Track == null || build.Entry == null)
         {
-            return UploadResult.Failed("匯入資料不完整。");
+            return UploadResult.Failed("匯入資料不完整。", UploadFailureKind.SkipRecord);
         }
 
         if (!_tokenStore.TryLoad(out var token) || string.IsNullOrWhiteSpace(token))
         {
-            return UploadResult.Failed("尚未設定 GitHub Token。請先到設定畫面輸入。");
+            return UploadResult.Failed("尚未設定 GitHub Token。請先到設定畫面輸入。", UploadFailureKind.StopAll);
         }
 
         try
@@ -221,7 +236,15 @@ public sealed class GitHubRecordUploader : IRecordUploader
         catch (GitHubApiException ex) when (ex.StatusCode == HttpStatusCode.Unauthorized)
         {
             return UploadResult.Failed(
-                "GitHub Token 無效或已過期，請到「設定」重新輸入（需要該倉庫的寫入權限）。");
+                "GitHub Token 無效或已過期，請到「設定」重新輸入（需要該倉庫的寫入權限）。",
+                UploadFailureKind.StopAll);
+        }
+        catch (GitHubApiException ex) when (ex.StatusCode is HttpStatusCode.Forbidden or HttpStatusCode.TooManyRequests)
+        {
+            // GitHub 的速率限制也是回 403／429；再打只會延長限制時間，整批先停。
+            return UploadResult.Failed(
+                "GitHub 暫時限制請求次數或權限不足，稍後會自動再試：" + ex.Message,
+                UploadFailureKind.StopAll);
         }
         catch (Exception ex) when (ex is GitHubApiException or HttpRequestException or IOException or
                                    JsonException or InvalidDataException or InvalidOperationException)

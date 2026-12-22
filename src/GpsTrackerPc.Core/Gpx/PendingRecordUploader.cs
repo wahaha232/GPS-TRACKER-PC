@@ -64,7 +64,10 @@ public sealed class PendingRecordUploader
                     failed++;
                     lastError = result.ErrorMessage ?? "上傳失敗";
                     _store.RecordFailure(record.Entry.TrackId, lastError);
-                    break; // 通常是 Token／網路問題，先停下來等下一輪。
+                    if (ShouldStop(result.FailureKind, record.Attempts))
+                    {
+                        break;
+                    }
                 }
             }
             catch (OperationCanceledException)
@@ -76,12 +79,27 @@ public sealed class PendingRecordUploader
                 failed++;
                 lastError = ex.Message;
                 _store.RecordFailure(record.Entry.TrackId, lastError);
-                break;
+                if (ShouldStop(UploadFailureKind.Retry, record.Attempts))
+                {
+                    break;
+                }
             }
         }
 
         return new PendingUploadReport(uploaded, duplicates, failed, processed, lastError);
     }
+
+    /// <summary>同一筆暫時性失敗達到這個次數後，改成跳過它，不再擋住後面的紀錄。</summary>
+    public const int SkipAfterAttempts = 3;
+
+    /// <param name="previousAttempts">這次失敗之前已經失敗過的次數。</param>
+    private static bool ShouldStop(UploadFailureKind kind, int previousAttempts) => kind switch
+    {
+        UploadFailureKind.StopAll => true,
+        UploadFailureKind.SkipRecord => false,
+        // 通常是網路問題，先停等下一輪；但同一筆一直失敗多半是它自己的問題，就跳過。
+        _ => previousAttempts + 1 < SkipAfterAttempts,
+    };
 }
 
 /// <summary>每日自動補傳次數，避免一次把大量紀錄公開上傳。</summary>

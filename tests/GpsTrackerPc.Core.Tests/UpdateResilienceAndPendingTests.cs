@@ -352,6 +352,100 @@ public class PendingQueueTests : IDisposable
         return new GpxBuildResult(track, entry, null, null);
     }
 
+    private const string First = "11111111-1111-1111-1111-111111111111";
+    private const string Second = "22222222-2222-2222-2222-222222222222";
+
+    [Fact]
+    public async Task PendingUploaderSkipsBadRecordAndUploadsTheRest()
+    {
+        var store = new PendingRecordStore(Path.Combine(_root, "pending"));
+        store.Save(Build(First), 100);
+        store.Save(Build(Second), 200);
+        var uploader = new PendingRecordUploader(store, new ScriptedUploader(id => id == First
+            ? UploadResult.Failed("壞紀錄", UploadFailureKind.SkipRecord)
+            : UploadResult.Uploaded(id)));
+
+        var report = await uploader.UploadAllAsync(10);
+
+        Assert.Equal(1, report.Uploaded);
+        Assert.Equal(First, Assert.Single(store.LoadAll()).Entry.TrackId);
+    }
+
+    [Fact]
+    public async Task PendingUploaderStopsOnRetryButSkipsRecordThatKeepsFailing()
+    {
+        var store = new PendingRecordStore(Path.Combine(_root, "pending"));
+        store.Save(Build(First), 100);
+        store.Save(Build(Second), 200);
+        var fake = new ScriptedUploader(id => id == First
+            ? UploadResult.Failed("一直失敗")
+            : UploadResult.Uploaded(id));
+        var uploader = new PendingRecordUploader(store, fake);
+
+        // 前兩輪：當成網路問題，停在第一筆。
+        for (var round = 1; round < PendingRecordUploader.SkipAfterAttempts; round++)
+        {
+            Assert.Equal(0, (await uploader.UploadAllAsync(10)).Uploaded);
+        }
+
+        Assert.DoesNotContain(Second, fake.Calls);
+
+        // 第三輪：第一筆已失敗夠多次，跳過它，第二筆傳得上去。
+        Assert.Equal(1, (await uploader.UploadAllAsync(10)).Uploaded);
+        Assert.Equal(First, Assert.Single(store.LoadAll()).Entry.TrackId);
+    }
+
+    [Fact]
+    public async Task PendingUploaderAlwaysStopsOnRateLimit()
+    {
+        var store = new PendingRecordStore(Path.Combine(_root, "pending"));
+        store.Save(Build(First), 100);
+        store.Save(Build(Second), 200);
+        for (var i = 0; i < 5; i++)
+        {
+            store.RecordFailure(First, "舊錯誤");
+        }
+
+        var fake = new ScriptedUploader(_ => UploadResult.Failed("限速", UploadFailureKind.StopAll));
+
+        await new PendingRecordUploader(store, fake).UploadAllAsync(10);
+
+        Assert.Equal(new[] { First }, fake.Calls);
+    }
+
+    [Fact]
+    public async Task BatchImportStopsCallingGitHubAfterRateLimit()
+    {
+        var fake = new ScriptedUploader(id => id == First
+            ? UploadResult.Failed("限速", UploadFailureKind.StopAll)
+            : UploadResult.Uploaded(id));
+
+        var results = await new GpxImportBatch(fake).ImportAsync(new[]
+        {
+            new GpxImportCandidate("a.gpx", Build(First)),
+            new GpxImportCandidate("b.gpx", Build(Second)),
+        });
+
+        Assert.Equal(new[] { First }, fake.Calls);
+        Assert.All(results, result => Assert.Equal(GpxImportItemStatus.Failed, result.Status));
+        Assert.Contains("限速", results[1].Message);
+    }
+
+    private sealed class ScriptedUploader : IRecordUploader
+    {
+        private readonly Func<string, UploadResult> _script;
+
+        public ScriptedUploader(Func<string, UploadResult> script) => _script = script;
+
+        public List<string> Calls { get; } = new();
+
+        public Task<UploadResult> UploadAsync(GpxBuildResult build, CancellationToken cancellationToken = default)
+        {
+            Calls.Add(build.Entry!.TrackId);
+            return Task.FromResult(_script(build.Entry.TrackId));
+        }
+    }
+
     private sealed class FakeUploader : IRecordUploader
     {
         private int _calls;
