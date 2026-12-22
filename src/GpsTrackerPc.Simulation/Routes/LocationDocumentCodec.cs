@@ -77,7 +77,7 @@ public static class LocationDocumentCodec
     {
         ArgumentNullException.ThrowIfNull(stream);
         var (head, read) = GpxStreamImporter.ReadHead(stream, SniffBytes);
-        var input = new PrefixedStream(head, read, stream);
+        var input = BoundedIo.Prepend(head, read, stream);
         if (GpxStreamImporter.LooksLikeGpx(head, read))
         {
             return GpxStreamImporter.Import(
@@ -395,80 +395,4 @@ public static class LocationDocumentCodec
         .Replace(">", "&gt;", StringComparison.Ordinal)
         .Replace("\"", "&quot;", StringComparison.Ordinal)
         .Replace("'", "&apos;", StringComparison.Ordinal);
-
-    /// <summary>先回放開頭讀過的位元組，再繼續讀原本的串流。</summary>
-    private sealed class PrefixedStream : Stream
-    {
-        private readonly byte[] _head;
-        private readonly int _headLength;
-        private readonly Stream _inner;
-        private int _headPosition;
-
-        public PrefixedStream(byte[] head, int headLength, Stream inner)
-        {
-            _head = head;
-            _headLength = headLength;
-            _inner = inner;
-        }
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            if (_headPosition < _headLength)
-            {
-                var copied = Math.Min(count, _headLength - _headPosition);
-                Array.Copy(_head, _headPosition, buffer, offset, copied);
-                _headPosition += copied;
-                return copied;
-            }
-
-            return _inner.Read(buffer, offset, count);
-        }
-
-        public override int Read(Span<byte> buffer)
-        {
-            if (buffer.Length == 0)
-            {
-                return 0;
-            }
-
-            if (_headPosition < _headLength)
-            {
-                var copied = Math.Min(buffer.Length, _headLength - _headPosition);
-                _head.AsSpan(_headPosition, copied).CopyTo(buffer);
-                _headPosition += copied;
-                return copied;
-            }
-
-            return _inner.Read(buffer);
-        }
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-    }
 }

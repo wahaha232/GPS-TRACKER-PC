@@ -38,6 +38,9 @@ public static class BoundedIo
         return Encoding.UTF8.GetString(output.ToArray());
     }
 
+    /// <summary>先回放 <paramref name="head"/> 的前 <paramref name="headLength"/> 個位元組，再接著讀 <paramref name="inner"/>；不會把整份檔案載入記憶體，也不會關閉 <paramref name="inner"/>。</summary>
+    public static Stream Prepend(byte[] head, int headLength, Stream inner) => new PrefixStream(head, headLength, inner);
+
     private sealed class LimitedStream : Stream
     {
         private readonly Stream _inner;
@@ -112,5 +115,81 @@ public static class BoundedIo
 
             base.Dispose(disposing);
         }
+    }
+
+    /// <summary>先回放開頭讀過的位元組，再繼續讀原本的串流。</summary>
+    private sealed class PrefixStream : Stream
+    {
+        private readonly byte[] _head;
+        private readonly int _headLength;
+        private readonly Stream _inner;
+        private int _headPosition;
+
+        public PrefixStream(byte[] head, int headLength, Stream inner)
+        {
+            _head = head;
+            _headLength = headLength;
+            _inner = inner;
+        }
+
+        public override bool CanRead => true;
+
+        public override bool CanSeek => false;
+
+        public override bool CanWrite => false;
+
+        public override long Length => throw new NotSupportedException();
+
+        public override long Position
+        {
+            get => throw new NotSupportedException();
+            set => throw new NotSupportedException();
+        }
+
+        public override int Read(byte[] buffer, int offset, int count)
+        {
+            if (count <= 0)
+            {
+                return 0;
+            }
+
+            if (_headPosition < _headLength)
+            {
+                var copied = Math.Min(count, _headLength - _headPosition);
+                Array.Copy(_head, _headPosition, buffer, offset, copied);
+                _headPosition += copied;
+                return copied;
+            }
+
+            return _inner.Read(buffer, offset, count);
+        }
+
+        public override int Read(Span<byte> buffer)
+        {
+            if (buffer.Length == 0)
+            {
+                return 0;
+            }
+
+            if (_headPosition < _headLength)
+            {
+                var copied = Math.Min(buffer.Length, _headLength - _headPosition);
+                _head.AsSpan(_headPosition, copied).CopyTo(buffer);
+                _headPosition += copied;
+                return copied;
+            }
+
+            return _inner.Read(buffer);
+        }
+
+        public override void Flush()
+        {
+        }
+
+        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
+
+        public override void SetLength(long value) => throw new NotSupportedException();
+
+        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
     }
 }

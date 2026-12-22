@@ -2,6 +2,7 @@ using System.Globalization;
 using System.Text;
 using System.Xml;
 using GpsTrackerPc.Simulation.Model;
+using GpsTrackerPc.Simulation.Util;
 
 namespace GpsTrackerPc.Simulation.Routes;
 
@@ -132,7 +133,7 @@ public static class GpxStreamImporter
             IgnoreProcessingInstructions = true,
         };
 
-        using var reader = XmlReader.Create(new PrefixStream(head, read, stream), settings);
+        using var reader = XmlReader.Create(BoundedIo.Prepend(head, read, stream), settings);
         var handler = new Handler(maxPoints, isCancelled ?? (() => false));
         handler.Read(reader);
         return handler.Build(fallbackName);
@@ -142,7 +143,7 @@ public static class GpxStreamImporter
     public static bool LooksLikeGpx(byte[] head, int length) =>
         Encoding.Latin1.GetString(head, 0, length).ToLowerInvariant().Contains("<gpx", StringComparison.Ordinal);
 
-    /// <summary>讀取開頭固定長度的位元組，之後再用 <see cref="PrefixStream"/> 接回原本的串流。</summary>
+    /// <summary>讀取開頭固定長度的位元組，之後再用 <see cref="BoundedIo.Prepend"/> 接回原本的串流。</summary>
     internal static (byte[] Head, int Length) ReadHead(Stream stream, int limit)
     {
         var head = new byte[limit];
@@ -601,91 +602,5 @@ public static class GpxStreamImporter
             "false" => false,
             _ => null,
         };
-    }
-
-    /// <summary>先回放開頭讀過的位元組，再繼續讀原本的串流；不會把整份檔案載入記憶體。</summary>
-    private sealed class PrefixStream : Stream
-    {
-        private readonly byte[] _head;
-        private readonly int _headLength;
-        private readonly Stream _inner;
-        private int _headPosition;
-
-        public PrefixStream(byte[] head, int headLength, Stream inner)
-        {
-            _head = head;
-            _headLength = headLength;
-            _inner = inner;
-        }
-
-        public override bool CanRead => true;
-
-        public override bool CanSeek => false;
-
-        public override bool CanWrite => false;
-
-        public override long Length => throw new NotSupportedException();
-
-        public override long Position
-        {
-            get => throw new NotSupportedException();
-            set => throw new NotSupportedException();
-        }
-
-        public override int Read(byte[] buffer, int offset, int count)
-        {
-            if (count <= 0)
-            {
-                return 0;
-            }
-
-            if (_headPosition < _headLength)
-            {
-                var copied = Math.Min(count, _headLength - _headPosition);
-                Array.Copy(_head, _headPosition, buffer, offset, copied);
-                _headPosition += copied;
-                return copied;
-            }
-
-            return _inner.Read(buffer, offset, count);
-        }
-
-        public override int Read(Span<byte> buffer)
-        {
-            if (buffer.Length == 0)
-            {
-                return 0;
-            }
-
-            if (_headPosition < _headLength)
-            {
-                var copied = Math.Min(buffer.Length, _headLength - _headPosition);
-                _head.AsSpan(_headPosition, copied).CopyTo(buffer);
-                _headPosition += copied;
-                return copied;
-            }
-
-            return _inner.Read(buffer);
-        }
-
-        public override void Flush()
-        {
-        }
-
-        public override long Seek(long offset, SeekOrigin origin) => throw new NotSupportedException();
-
-        public override void SetLength(long value) => throw new NotSupportedException();
-
-        public override void Write(byte[] buffer, int offset, int count) => throw new NotSupportedException();
-
-        protected override void Dispose(bool disposing)
-        {
-            if (disposing)
-            {
-                _inner.Dispose();
-            }
-
-            base.Dispose(disposing);
-        }
     }
 }
