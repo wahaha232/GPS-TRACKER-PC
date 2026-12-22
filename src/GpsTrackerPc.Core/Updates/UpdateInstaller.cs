@@ -8,6 +8,42 @@ public sealed record UpdateApplyResult(bool Success, string? ErrorMessage);
 /// </summary>
 public static class UpdateInstaller
 {
+    /// <summary>新版本允許「沒成功載入首頁」的啟動次數；超過就自動換回 .old。</summary>
+    public const int MaxUnconfirmedStarts = 2;
+
+    public static string CurrentExecutablePath =>
+        Environment.ProcessPath ?? Path.Combine(AppContext.BaseDirectory, "GpsTrackerPc.exe");
+
+    /// <summary>
+    /// 程式一啟動就呼叫。剛安裝的新版本連續 <see cref="MaxUnconfirmedStarts"/> 次啟動都沒有走到
+    /// <see cref="CleanupOldVersion"/>（首頁載入成功）時，換回上一個版本並重啟；
+    /// 回傳 true 代表已換回，呼叫端要結束本次啟動。
+    /// </summary>
+    public static bool RollbackIfStartupKeepsFailing(string currentExePath, Action restart)
+    {
+        var marker = PendingMarkerPath(currentExePath);
+        try
+        {
+            if (!File.Exists(marker))
+            {
+                return false;
+            }
+
+            _ = int.TryParse(File.ReadAllText(marker).Trim(), out var failedStarts);
+            if (failedStarts < MaxUnconfirmedStarts)
+            {
+                File.WriteAllText(marker, (failedStarts + 1).ToString(System.Globalization.CultureInfo.InvariantCulture));
+                return false;
+            }
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            return false;
+        }
+
+        return Rollback(currentExePath, restart).Success;
+    }
+
     public static UpdateApplyResult Apply(
         string downloadedFilePath,
         string currentExePath,
@@ -75,14 +111,28 @@ public static class UpdateInstaller
             return new UpdateApplyResult(false, "無法重新啟動：" + ex.Message);
         }
 
+        try
+        {
+            File.WriteAllText(PendingMarkerPath(currentExePath), "0");
+        }
+        catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
+        {
+            // 寫不了標記只是少了自動回滾，手動「回復上一個版本」仍可用。
+        }
+
         return new UpdateApplyResult(true, null);
     }
 
-    /// <summary>保留上一個版本 7 天供回復；超過時間才刪掉。</summary>
+    /// <summary>
+    /// 首頁載入成功後呼叫：確認新版本可用（清掉待確認標記），
+    /// 上一個版本保留 7 天供手動回復，超過時間才刪掉。
+    /// </summary>
     public static void CleanupOldVersion(string currentExePath)
     {
         try
         {
+            DeleteIfExists(PendingMarkerPath(currentExePath));
+
             var backupPath = currentExePath + ".old";
             if (File.Exists(backupPath) &&
                 DateTime.UtcNow - File.GetLastWriteTimeUtc(backupPath) > TimeSpan.FromDays(7))
@@ -149,6 +199,8 @@ public static class UpdateInstaller
 
         try
         {
+            // 標記先刪：從啟動檢查回滾時 failedPath 就是執行中的 EXE，刪不掉會跳到 catch。
+            DeleteIfExists(PendingMarkerPath(currentExePath));
             File.Delete(failedPath);
         }
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
@@ -206,6 +258,16 @@ public static class UpdateInstaller
         catch (Exception ex) when (ex is IOException or UnauthorizedAccessException)
         {
             // 清不掉不影響程式。
+        }
+    }
+
+    private static string PendingMarkerPath(string currentExePath) => currentExePath + ".pending";
+
+    private static void DeleteIfExists(string path)
+    {
+        if (File.Exists(path))
+        {
+            File.Delete(path);
         }
     }
 

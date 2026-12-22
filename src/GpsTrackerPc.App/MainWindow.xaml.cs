@@ -995,20 +995,7 @@ public partial class MainWindow : Window
         _downloadRetryTimer.Start();
     }
 
-    private static string FormatBytes(double bytes)
-    {
-        if (bytes >= 1024 * 1024)
-        {
-            return $"{bytes / (1024 * 1024):0.0} MB";
-        }
-
-        if (bytes >= 1024)
-        {
-            return $"{bytes / 1024:0.0} KB";
-        }
-
-        return $"{bytes:0} B";
-    }
+    private static string FormatBytes(double bytes) => UpdateInstallChecks.FormatBytes(bytes);
 
     private void NotifyTray(string message)
     {
@@ -1034,28 +1021,11 @@ public partial class MainWindow : Window
             return;
         }
 
-        var signature = UpdateSignature.Inspect(path);
-        if (signature.Status == UpdateSignatureStatus.Invalid)
+        var executable = UpdateInstaller.CurrentExecutablePath;
+        var problem = UpdateInstallChecks.CheckBeforeInstall(path, executable, out var signature);
+        if (problem != null)
         {
-            ShowUpdateBanner(
-                "更新檔數位簽章不合法，已停止安裝：" + (signature.Error ?? "簽章驗證失敗"),
-                showInstall: false,
-                showRestart: false);
-            return;
-        }
-
-        var executable = Environment.ProcessPath
-            ?? Path.Combine(AppContext.BaseDirectory, "GpsTrackerPc.exe");
-        var requiredBytes = new FileInfo(path).Length * 2 + 50L * 1024 * 1024;
-        if (!UpdateInstallChecks.HasFreeSpace(
-                Path.GetDirectoryName(executable) ?? AppContext.BaseDirectory,
-                requiredBytes,
-                out var availableBytes))
-        {
-            ShowUpdateBanner(
-                $"安裝空間不足：需要約 {FormatBytes(requiredBytes)}，可用 {FormatBytes(availableBytes)}。",
-                showInstall: false,
-                showRestart: false);
+            ShowUpdateBanner(problem, showInstall: false, showRestart: false);
             return;
         }
 
@@ -1142,8 +1112,7 @@ public partial class MainWindow : Window
         _restartPending = true;
         try
         {
-            var executable = Environment.ProcessPath
-                ?? Path.Combine(AppContext.BaseDirectory, "GpsTrackerPc.exe");
+            var executable = UpdateInstaller.CurrentExecutablePath;
             Process.Start(new ProcessStartInfo(executable)
             {
                 UseShellExecute = true,
@@ -1171,8 +1140,7 @@ public partial class MainWindow : Window
     /// <summary>設定畫面的「回復上一個版本」：換回 .old 後重啟。</summary>
     private void RollbackToPreviousVersion()
     {
-        var executable = Environment.ProcessPath
-            ?? Path.Combine(AppContext.BaseDirectory, "GpsTrackerPc.exe");
+        var executable = UpdateInstaller.CurrentExecutablePath;
         if (!File.Exists(executable + ".old"))
         {
             MessageBox.Show(

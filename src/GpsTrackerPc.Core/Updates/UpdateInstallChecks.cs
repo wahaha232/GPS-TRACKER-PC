@@ -6,6 +6,47 @@ namespace GpsTrackerPc.Core.Updates;
 /// <summary>更新前的本機檢查：磁碟空間與 EXE 數位簽章。</summary>
 public static class UpdateInstallChecks
 {
+    /// <summary>
+    /// 安裝前檢查：簽章不合法或磁碟空間不足時回傳給使用者看的原因；可以安裝時回傳 null。
+    /// </summary>
+    public static string? CheckBeforeInstall(
+        string downloadedFilePath,
+        string currentExePath,
+        out UpdateSignatureResult signature)
+    {
+        signature = UpdateSignature.Inspect(downloadedFilePath);
+        if (signature.Status == UpdateSignatureStatus.Invalid)
+        {
+            return "更新檔數位簽章不合法，已停止安裝：" + (signature.Error ?? "簽章驗證失敗");
+        }
+
+        var requiredBytes = new FileInfo(downloadedFilePath).Length * 2 + 50L * 1024 * 1024;
+        if (!HasFreeSpace(
+                Path.GetDirectoryName(currentExePath) ?? AppContext.BaseDirectory,
+                requiredBytes,
+                out var availableBytes))
+        {
+            return $"安裝空間不足：需要約 {FormatBytes(requiredBytes)}，可用 {FormatBytes(availableBytes)}。";
+        }
+
+        return null;
+    }
+
+    public static string FormatBytes(double bytes)
+    {
+        if (bytes >= 1024 * 1024)
+        {
+            return $"{bytes / (1024 * 1024):0.0} MB";
+        }
+
+        if (bytes >= 1024)
+        {
+            return $"{bytes / 1024:0.0} KB";
+        }
+
+        return $"{bytes:0} B";
+    }
+
     public static bool HasFreeSpace(string directoryPath, long requiredBytes, out long availableBytes)
     {
         availableBytes = 0;

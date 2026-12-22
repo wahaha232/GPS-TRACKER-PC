@@ -53,6 +53,40 @@ public class UpdateInstallerTests : IDisposable
     }
 
     [Fact]
+    public void NewVersionThatNeverLoadsIsRolledBackOnThirdStart()
+    {
+        Assert.True(UpdateInstaller.Apply(_downloaded, _currentExe, () => { }).Success);
+        var restarts = 0;
+
+        // 前兩次啟動都沒載入成功（沒呼叫 CleanupOldVersion）：照常啟動。
+        Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => restarts++));
+        Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => restarts++));
+        Assert.Equal("new-version", File.ReadAllText(_currentExe));
+
+        // 第三次：換回舊版並重啟，標記清掉。
+        Assert.True(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => restarts++));
+        Assert.Equal(1, restarts);
+        Assert.Equal("old-version", File.ReadAllText(_currentExe));
+        Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => restarts++));
+    }
+
+    [Fact]
+    public void NewVersionThatLoadsOnceIsNeverRolledBack()
+    {
+        Assert.True(UpdateInstaller.Apply(_downloaded, _currentExe, () => { }).Success);
+
+        Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => { }));
+        UpdateInstaller.CleanupOldVersion(_currentExe); // 首頁載入成功
+
+        for (var i = 0; i < 5; i++)
+        {
+            Assert.False(UpdateInstaller.RollbackIfStartupKeepsFailing(_currentExe, () => { }));
+        }
+
+        Assert.Equal("new-version", File.ReadAllText(_currentExe));
+    }
+
+    [Fact]
     public void OldFileKeepsSevenDaysFromInstallEvenWhenCurrentExeIsOld()
     {
         // 目前的 EXE 是 30 天前安裝的；換下來的 .old 要從這次安裝起算 7 天，不能沿用舊時間。

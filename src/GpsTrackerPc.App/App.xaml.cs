@@ -6,6 +6,7 @@ using System.Windows.Threading;
 using GpsTrackerPc.App.Infrastructure;
 using GpsTrackerPc.Core.Appearance;
 using GpsTrackerPc.Core.Settings;
+using GpsTrackerPc.Core.Updates;
 
 namespace GpsTrackerPc.App;
 
@@ -26,6 +27,19 @@ public partial class App : Application
         TaskScheduler.UnobservedTaskException += TaskScheduler_UnobservedTaskException;
 
         if (!AcquireSingleInstance(e.Args))
+        {
+            Shutdown();
+            return;
+        }
+
+        // 剛安裝的新版本連續啟動失敗（首頁一直沒載入成功）時，自動換回上一個版本。
+        var executable = UpdateInstaller.CurrentExecutablePath;
+        if (UpdateInstaller.RollbackIfStartupKeepsFailing(executable, () =>
+                Process.Start(new ProcessStartInfo(executable)
+                {
+                    UseShellExecute = true,
+                    Arguments = "--restarted-for-update",
+                })))
         {
             Shutdown();
             return;

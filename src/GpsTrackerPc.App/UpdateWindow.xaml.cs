@@ -182,23 +182,11 @@ public partial class UpdateWindow : Window
                 downloadFinished = true;
             }
 
-            var signature = UpdateSignature.Inspect(destination);
-            if (signature.Status == UpdateSignatureStatus.Invalid)
+            var executable = UpdateInstaller.CurrentExecutablePath;
+            var problem = UpdateInstallChecks.CheckBeforeInstall(destination, executable, out _);
+            if (problem != null)
             {
-                ShowError("更新檔數位簽章不合法，已停止安裝：" + (signature.Error ?? "簽章驗證失敗"));
-                return;
-            }
-
-            var executable = Environment.ProcessPath
-                ?? Path.Combine(AppContext.BaseDirectory, "GpsTrackerPc.exe");
-            var requiredBytes = new FileInfo(destination).Length * 2 + 50L * 1024 * 1024;
-            if (!UpdateInstallChecks.HasFreeSpace(
-                    Path.GetDirectoryName(executable) ?? AppContext.BaseDirectory,
-                    requiredBytes,
-                    out var availableBytes))
-            {
-                ShowError(
-                    $"安裝空間不足：需要約 {FormatBytes(requiredBytes)}，可用 {FormatBytes(availableBytes)}。");
+                ShowError(problem);
                 return;
             }
 
@@ -290,18 +278,5 @@ public partial class UpdateWindow : Window
         }
     }
 
-    private static string FormatBytes(double bytes)
-    {
-        if (bytes >= 1024 * 1024)
-        {
-            return $"{bytes / (1024 * 1024):0.0} MB";
-        }
-
-        if (bytes >= 1024)
-        {
-            return $"{bytes / 1024:0.0} KB";
-        }
-
-        return $"{bytes:0} B";
-    }
+    private static string FormatBytes(double bytes) => UpdateInstallChecks.FormatBytes(bytes);
 }
